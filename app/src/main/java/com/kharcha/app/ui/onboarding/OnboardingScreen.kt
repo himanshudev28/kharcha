@@ -147,7 +147,7 @@ private fun Welcome(onAllow: () -> Unit, onSkip: () -> Unit) {
             style = KType.body.copy(fontSize = 16.sp, lineHeight = 24.sp), color = k.muted, modifier = Modifier.padding(top = 12.dp),
         )
         Column(Modifier.padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Promise(Icons.Rounded.Lock, "Never leaves your phone", "The app has no internet permission. Nothing can be uploaded.")
+            Promise(Icons.Rounded.Lock, "Never leaves your phone", "Your messages and spending are never uploaded. It only goes online for app updates, if you allow it.")
             Promise(Icons.Rounded.ChatBubbleOutline, "Only bank messages are read", "Personal chats and OTPs are skipped and never stored.")
         }
         Spacer(Modifier.weight(1f).heightIn(min = 28.dp))

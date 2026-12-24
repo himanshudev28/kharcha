@@ -21,6 +21,7 @@ class Converters {
 
 @Database(
     entities = [TxnEntity::class, ReviewEntity::class, MerchantRuleEntity::class, BudgetEntity::class, IgnoredKeyEntity::class],
+    // Bump only with a Migration; SchemaMigrationGuardTest enforces it.
     version = 2,
     exportSchema = true,
 )

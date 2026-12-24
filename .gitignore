@@ -11,3 +11,6 @@ captures/
 __pycache__/
 *.apk
 *.aab
+*.p12
+keystore.properties
+.env

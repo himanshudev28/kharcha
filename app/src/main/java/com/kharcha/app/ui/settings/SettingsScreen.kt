@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -68,8 +70,14 @@ import com.kharcha.app.data.ThemeMode
 import com.kharcha.app.domain.Money
 import com.kharcha.app.ui.components.KCard
 import com.kharcha.app.ui.components.KChip
+import com.kharcha.app.ui.components.KProgress
+import com.kharcha.app.ui.components.PrimaryButton
 import com.kharcha.app.ui.theme.K
 import com.kharcha.app.ui.theme.KType
+import com.kharcha.app.update.CheckResult
+import com.kharcha.app.update.InstallState
+import com.kharcha.app.update.UpdateInstaller
+import com.kharcha.app.update.Updates
 import com.kharcha.app.util.CsvExport
 import com.kharcha.app.util.Months
 import kotlinx.coroutines.launch
@@ -77,7 +85,7 @@ import java.time.LocalDate
 import java.time.ZonedDateTime
 
 @Composable
-fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onReview: () -> Unit, onOpenPayees: () -> Unit) {
+fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onReview: () -> Unit, onOpenPayees: () -> Unit, updatesFirst: Boolean = false) {
     val k = K.c
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -114,6 +122,9 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onReview: () -> Unit, on
                 Text("Settings", style = KType.title, color = k.ink)
             }
         }
+
+        // Arriving from the update card or notification: show that section first.
+        if (updatesFirst) item(key = "updates") { UpdatesSection(c, settings) }
 
         item { Group("Where transactions come from") }
         item {
@@ -218,11 +229,12 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onReview: () -> Unit, on
                 LinkRow("Delete everything", "Transactions, budgets and learned categories", danger = true) { confirmWipe = true }
             }
         }
+        if (!updatesFirst) item(key = "updates") { UpdatesSection(c, settings) }
         item {
             Column(Modifier.padding(horizontal = 24.dp).padding(top = 22.dp)) {
                 Text("Private by design", style = KType.smallM, color = k.ink)
                 Text(
-                    "Kharcha has no internet permission, so your messages and spending can't leave this phone. It's excluded from cloud backups too. Version ${BuildConfig.VERSION_NAME}.",
+                    "Your messages and spending never leave this phone. The only time Kharcha goes online is to check GitHub for app updates — and only if you allow it. It's excluded from cloud backups too.",
                     style = KType.small, color = k.muted, modifier = Modifier.padding(top = 4.dp),
                 )
             }
@@ -259,6 +271,108 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onReview: () -> Unit, on
             text = { Text("All transactions, budgets and learned categories are removed from this phone. Your SMS inbox is not touched, so you can scan it again later.", style = KType.small) },
             confirmButton = { TextButton(onClick = { confirmWipe = false; scope.launch { c.repository.wipeAll() } }) { Text("Delete", color = k.warn) } },
             dismissButton = { TextButton(onClick = { confirmWipe = false }) { Text("Cancel", color = k.ink) } },
+        )
+    }
+}
+
+@Composable
+private fun UpdatesSection(c: AppContainer, settings: AppSettings) {
+    val k = K.c
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val install = UpdateInstaller.state.collectAsStateWithLifecycle().value
+    var checking by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var askPermission by remember { mutableStateOf(false) }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val update = settings.update
+    // Picks up a download that is still waiting for Android's install prompt.
+    LaunchedEffect(Unit) { UpdateInstaller.restore(context) }
+
+    Column {
+        Group("App updates")
+        KCard(Modifier.padding(horizontal = 20.dp), padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+            Text("Version ${BuildConfig.VERSION_NAME}", style = KType.smallM, color = k.ink, modifier = Modifier.padding(vertical = 14.dp))
+            HorizontalDivider(color = k.line)
+            ToggleRow(
+                "Check for updates automatically", "Once a day, only asks GitHub for the latest version. No personal data is sent.",
+                settings.autoUpdateCheck, enabled = !BuildConfig.DEBUG,
+            ) { on ->
+                if (on && Build.VERSION.SDK_INT >= 33 &&
+                    context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                scope.launch {
+                    c.prefs.setAutoUpdateCheck(on)
+                    Updates.schedule(context.applicationContext, on)
+                }
+            }
+            HorizontalDivider(color = k.line)
+            LinkRow(
+                "Check for updates now",
+                when {
+                    checking -> "Checking…"
+                    status != null -> status.orEmpty()
+                    update != null -> "Version ${update.version} is available"
+                    else -> "Asks GitHub for the latest version"
+                },
+            ) {
+                if (!checking) {
+                    checking = true
+                    scope.launch {
+                        status = when (val r = Updates.check(c)) {
+                            is CheckResult.Available -> "Version ${r.info.version} is available"
+                            CheckResult.UpToDate -> "You're on the latest version"
+                            is CheckResult.Error -> r.msg
+                        }
+                        checking = false
+                    }
+                }
+            }
+            if (update != null) {
+                HorizontalDivider(color = k.line)
+                Column(Modifier.padding(vertical = 14.dp)) {
+                    Text("What's new in ${update.version}", style = KType.smallM, color = k.ink)
+                    if (update.notes.isNotBlank()) {
+                        Text(update.notes, style = KType.small, color = k.muted, maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    when (install) {
+                        is InstallState.Downloading -> {
+                            Text("Downloading… ${install.pct}%", style = KType.small, color = k.muted, modifier = Modifier.padding(bottom = 8.dp))
+                            KProgress(install.pct / 100f, k.green)
+                        }
+                        is InstallState.Installing -> {
+                            val confirm = install.confirm
+                            if (confirm == null) Text("Installing…", style = KType.small, color = k.muted)
+                            else PrimaryButton("Continue installing", { runCatching { context.startActivity(confirm) } })
+                        }
+                        else -> {
+                            if (install is InstallState.Failed) {
+                                Text(install.msg, style = KType.small, color = k.warn, modifier = Modifier.padding(bottom = 8.dp))
+                            }
+                            PrimaryButton("Download & install", {
+                                if (context.packageManager.canRequestPackageInstalls()) UpdateInstaller.start(context, update)
+                                else askPermission = true
+                            })
+                        }
+                    }
+                    Text("Your transactions and settings stay on this phone when you update.", style = KType.tiny, color = k.muted, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+        }
+    }
+
+    if (askPermission) {
+        AlertDialog(
+            onDismissRequest = { askPermission = false }, containerColor = k.surface,
+            title = { Text("Allow Kharcha to install updates", style = KType.section) },
+            text = { Text("Android needs your permission before an app can install its own update. Turn on “Allow from this source”, come back, and tap Download & install again.", style = KType.small) },
+            confirmButton = {
+                TextButton(onClick = { askPermission = false; runCatching { context.startActivity(UpdateInstaller.permissionIntent(context)) } }) {
+                    Text("Open settings", color = k.ink)
+                }
+            },
+            dismissButton = { TextButton(onClick = { askPermission = false }) { Text("Cancel", color = k.muted) } },
         )
     }
 }

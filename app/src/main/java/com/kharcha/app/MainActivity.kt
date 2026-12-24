@@ -99,12 +99,14 @@ import com.kharcha.app.ui.theme.KType
 import com.kharcha.app.ui.theme.KharchaTheme
 import com.kharcha.app.ui.txn.AddTxnSheet
 import com.kharcha.app.ui.txn.TxnSheet
+import com.kharcha.app.update.Updates
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
 
     private val openTxn = MutableStateFlow<Long?>(null)
+    private val openUpdates = MutableStateFlow(false)
     private val locked = MutableStateFlow(true)
     private var settings: Settings? = null
 
@@ -137,7 +139,7 @@ class MainActivity : FragmentActivity() {
                 when {
                     !current.onboarded -> OnboardingScreen(c, onDone = { locked.value = false })
                     current.appLock && isLocked -> LockScreen(onUnlock = ::authenticate)
-                    else -> AppRoot(c, openTxn)
+                    else -> AppRoot(c, openTxn, openUpdates)
                 }
             }
         }
@@ -157,6 +159,7 @@ class MainActivity : FragmentActivity() {
             }
             PaymentNotificationListener.ensureBound(this@MainActivity)
         }
+        c.appScope.launch { runCatching { Updates.onAppOpen(applicationContext, c) } }
     }
 
     override fun onResume() {
@@ -177,6 +180,7 @@ class MainActivity : FragmentActivity() {
     private fun handleIntent(intent: Intent?) {
         val id = intent?.getLongExtra(EXTRA_TXN, -1L) ?: -1L
         if (id > 0) openTxn.value = id
+        if (intent?.getBooleanExtra(EXTRA_UPDATES, false) == true) openUpdates.value = true
     }
 
     private var prompting = false
@@ -206,7 +210,10 @@ class MainActivity : FragmentActivity() {
         )
     }
 
-    companion object { const val EXTRA_TXN = "txn_id" }
+    companion object {
+        const val EXTRA_TXN = "txn_id"
+        const val EXTRA_UPDATES = "open_updates"
+    }
 }
 
 @Composable
@@ -231,13 +238,15 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
 }
 
 @Composable
-private fun AppRoot(c: AppContainer, openTxn: MutableStateFlow<Long?>) {
+private fun AppRoot(c: AppContainer, openTxn: MutableStateFlow<Long?>, openUpdates: MutableStateFlow<Boolean>) {
     val k = K.c
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route?.substringBefore('?')
     val tab = Tab.entries.firstOrNull { it.route == route }
     val txnId by openTxn.collectAsStateWithLifecycle()
+    val wantsUpdates by openUpdates.collectAsStateWithLifecycle()
+    val prefs by c.prefs.settings.collectAsStateWithLifecycle(initialValue = Settings())
     var adding by rememberSaveable { mutableStateOf(false) }
     var prefillPaise by rememberSaveable { mutableStateOf<Long?>(null) }
     var prefillNote by rememberSaveable { mutableStateOf<String?>(null) }
@@ -282,6 +291,9 @@ private fun AppRoot(c: AppContainer, openTxn: MutableStateFlow<Long?>) {
                     onAdd = { prefillPaise = null; prefillNote = null; adding = true },
                     onOpenPayees = { nav.navigate("payees") },
                     onEnableCapture = openCaptureSettings,
+                    update = prefs.update?.takeIf { it.build != prefs.dismissedUpdate },
+                    onOpenUpdate = { nav.navigate("settings?updates=true") },
+                    onDismissUpdate = { build -> c.appScope.launch { c.prefs.setDismissedUpdate(build) } },
                 )
             }
             composable(
@@ -298,12 +310,26 @@ private fun AppRoot(c: AppContainer, openTxn: MutableStateFlow<Long?>) {
             }
             composable(Tab.INSIGHTS.route) { InsightsScreen(viewModel { InsightsViewModel(c) }, pad, onEnableCapture = openCaptureSettings) }
             composable(Tab.BUDGETS.route) { BudgetsScreen(viewModel { BudgetsViewModel(c) }, pad) }
-            composable("settings") { Box(Modifier.navigationBarsPadding()) { SettingsScreen(c, onBack = { nav.popBackStack() }, onReview = { nav.navigate("review") }, onOpenPayees = { nav.navigate("payees") }) } }
+            composable(
+                "settings?updates={updates}",
+                arguments = listOf(navArgument("updates") { type = NavType.BoolType; defaultValue = false }),
+            ) { e ->
+                Box(Modifier.navigationBarsPadding()) {
+                    SettingsScreen(c, onBack = { nav.popBackStack() }, onReview = { nav.navigate("review") }, onOpenPayees = { nav.navigate("payees") }, updatesFirst = e.arguments?.getBoolean("updates") == true)
+                }
+            }
             composable("payees") { Box(Modifier.navigationBarsPadding()) { PayeesScreen(c, onBack = { nav.popBackStack() }) } }
             composable("review") {
                 Box(Modifier.navigationBarsPadding()) {
                     ReviewScreen(c, onBack = { nav.popBackStack() }, onAddFrom = { r -> prefillPaise = r.amountPaise; prefillNote = "From ${r.sender} SMS"; adding = true })
                 }
+            }
+        }
+        // After NavHost, so the graph exists. Set by the "update available" notification.
+        LaunchedEffect(wantsUpdates) {
+            if (wantsUpdates) {
+                openUpdates.value = false
+                nav.navigate("settings?updates=true") { launchSingleTop = true }
             }
         }
     }

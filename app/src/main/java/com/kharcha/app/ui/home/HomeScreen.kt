@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -76,6 +77,7 @@ import com.kharcha.app.ui.components.TxnRow
 import com.kharcha.app.ui.theme.K
 import com.kharcha.app.ui.theme.KType
 import com.kharcha.app.ui.theme.catColor
+import com.kharcha.app.update.UpdateInfo
 import com.kharcha.app.util.Months
 import com.kharcha.app.util.settle
 import kotlinx.coroutines.Dispatchers
@@ -222,6 +224,9 @@ fun HomeScreen(
     onAdd: () -> Unit,
     onOpenPayees: () -> Unit,
     onEnableCapture: () -> Unit,
+    update: UpdateInfo?,
+    onOpenUpdate: () -> Unit,
+    onDismissUpdate: (Int) -> Unit,
 ) {
     val s = vm.state.collectAsStateWithLifecycle().value
     val k = K.c
@@ -235,6 +240,16 @@ fun HomeScreen(
     }
     LazyColumn(Modifier.fillMaxSize().background(k.bg), contentPadding = contentPadding) {
         item(key = "header") { MonthHeader(s?.month ?: YearMonth.now(), s?.isCurrent ?: true, vm, onSearch, onSettings) }
+        if (update != null) {
+            item(key = "update") {
+                NoticeRow(
+                    "Update available · ${update.version}", "Tap to see what's new",
+                    icon = Icons.Rounded.SystemUpdate, onClick = onOpenUpdate, onDismiss = { onDismissUpdate(update.build) },
+                    tone = k.green, background = k.surface2,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                )
+            }
+        }
         if (s == null) return@LazyColumn
         item(key = "hero") { Hero(s) }
         if (s.reviewCount > 0) {

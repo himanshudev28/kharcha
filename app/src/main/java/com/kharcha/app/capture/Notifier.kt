@@ -35,6 +35,11 @@ class Notifier(private val context: Context, private val prefs: Prefs) : Alerts 
                     description = "When you reach 80% or 100% of a budget"
                 },
             )
+            nm.createNotificationChannel(
+                NotificationChannel(CH_UPDATE, "App updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "When a new version of Kharcha is available"
+                },
+            )
         }
     }
 
@@ -105,7 +110,52 @@ class Notifier(private val context: Context, private val prefs: Prefs) : Alerts 
         runCatching { NotificationManagerCompat.from(context).notify(("b" + (category?.name ?: "total")).hashCode(), n) }
     }
 
+    /** Returns true if the notification was posted. */
+    fun updateAvailable(version: String): Boolean {
+        if (!allowed()) return false
+        val tap = PendingIntent.getActivity(
+            context, -2,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_UPDATES, true)
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(context, CH_UPDATE)
+            .setSmallIcon(R.drawable.ic_stat_kharcha)
+            .setContentTitle("Kharcha $version is available")
+            .setContentText("Tap to see what's new and update")
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .build()
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            android.os.Build.VERSION.SDK_INT >= 33
+        ) return false
+        return runCatching { NotificationManagerCompat.from(context).notify("update".hashCode(), n) }.isSuccess
+    }
+
+    /** The download finished in the background: tapping opens Android's own install prompt. */
+    fun updateReady(confirm: Intent) {
+        if (!allowed()) return
+        val tap = PendingIntent.getActivity(context, -3, confirm, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(context, CH_UPDATE)
+            .setSmallIcon(R.drawable.ic_stat_kharcha)
+            .setContentTitle("Update ready to install")
+            .setContentText("Tap to finish updating Kharcha")
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .build()
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            android.os.Build.VERSION.SDK_INT >= 33
+        ) return
+        runCatching { NotificationManagerCompat.from(context).notify(ID_UPDATE_READY, n) }
+    }
+
+    fun cancelUpdateReady() = NotificationManagerCompat.from(context).cancel(ID_UPDATE_READY)
+
     companion object {
+        private const val ID_UPDATE_READY = 0x55504454
+        const val CH_UPDATE = "update"
         const val CH_TXN = "txn"
         const val CH_BUDGET = "budget"
     }

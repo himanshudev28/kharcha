@@ -21,7 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -224,6 +226,7 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
 fun NoticeRow(
     title: String, body: String, modifier: Modifier = Modifier, badge: String? = null, icon: ImageVector? = null,
     tone: Color = K.c.warn, background: Color = K.c.warnBg, onClick: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
 ) {
     val k = K.c
     Row(
@@ -245,7 +248,8 @@ fun NoticeRow(
             Text(title, style = KType.smallM, color = k.ink)
             Text(body, style = KType.small, color = k.muted)
         }
-        if (onClick != null) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = k.ink)
+        if (onDismiss != null) IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, "Dismiss", tint = k.muted) }
+        else if (onClick != null) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = k.ink)
     }
 }
 

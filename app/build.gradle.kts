@@ -18,6 +18,7 @@ android {
         versionCode = 1 + (build ?: 0)
         versionName = if (build != null) "1.0.$build" else "1.0.0"
         vectorDrawables.useSupportLibrary = true
+        buildConfigField("String", "UPDATE_REPO", "\"himanshudev28/kharcha\"")
     }
 
     signingConfigs {
