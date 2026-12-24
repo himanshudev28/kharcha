@@ -80,7 +80,9 @@ import com.kharcha.app.update.UpdateInstaller
 import com.kharcha.app.update.Updates
 import com.kharcha.app.util.CsvExport
 import com.kharcha.app.util.Months
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZonedDateTime
 
@@ -105,9 +107,12 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onReview: () -> Unit, on
     val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { sms = SmsInbox.hasPermission(context) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) scope.launch {
-            val n = CsvExport.write(context, c, uri)
-            Toast.makeText(context, "Exported $n transactions", Toast.LENGTH_SHORT).show()
+        // Not this screen's scope: with app lock on, coming back from the file picker removes the screen.
+        val app = context.applicationContext
+        if (uri != null) c.appScope.launch {
+            val n = runCatching { CsvExport.write(app, c, uri) }.getOrNull()
+            val message = if (n != null) "Exported $n transaction${if (n == 1) "" else "s"}" else "Export failed. The file isn't complete, please try again."
+            withContext(Dispatchers.Main) { Toast.makeText(app, message, Toast.LENGTH_LONG).show() }
         }
     }
     var scanning by remember { mutableStateOf(false) }
@@ -169,7 +174,7 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onReview: () -> Unit, on
                         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("${a.bank ?: "Account"} ••${a.last4}", style = KType.smallM, color = k.ink)
-                                Text("${a.channel.label} · ${a.count} transactions · last ${Months.dayHeader(Months.date(a.timestamp))}", style = KType.tiny, color = k.muted)
+                                Text("${a.channel.label} · ${a.count} transaction${if (a.count == 1) "" else "s"} · last ${Months.dayHeader(Months.date(a.timestamp))}", style = KType.tiny, color = k.muted)
                             }
                             a.balancePaise?.let { Text(Money.format(it, smartDecimals = true), style = KType.amount, color = k.ink) }
                         }
@@ -268,7 +273,7 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onReview: () -> Unit, on
         AlertDialog(
             onDismissRequest = { confirmWipe = false }, containerColor = k.surface,
             title = { Text("Delete everything?", style = KType.section) },
-            text = { Text("All transactions, budgets and learned categories are removed from this phone. Your SMS inbox is not touched, so you can scan it again later.", style = KType.small) },
+            text = { Text("All transactions, budgets and learned categories are removed from this phone. Your settings stay as they are. Your SMS inbox is not touched, so you can scan it again later.", style = KType.small) },
             confirmButton = { TextButton(onClick = { confirmWipe = false; scope.launch { c.repository.wipeAll() } }) { Text("Delete", color = k.warn) } },
             dismissButton = { TextButton(onClick = { confirmWipe = false }) { Text("Cancel", color = k.ink) } },
         )

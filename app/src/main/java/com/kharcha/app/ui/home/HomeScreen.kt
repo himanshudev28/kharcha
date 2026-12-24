@@ -1,5 +1,7 @@
 package com.kharcha.app.ui.home
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +68,7 @@ import com.kharcha.app.domain.Category
 import com.kharcha.app.domain.Money
 import com.kharcha.app.domain.TxnType
 import com.kharcha.app.ui.components.DailyBars
+import com.kharcha.app.ui.components.dailyCap
 import com.kharcha.app.ui.components.EmptyState
 import com.kharcha.app.ui.components.KCard
 import com.kharcha.app.ui.components.KProgress
@@ -457,6 +460,10 @@ private fun DailyCard(s: HomeState) {
             }
             Text("${s.daysInMonth}", style = KType.tiny, color = k.muted)
         }
+        val cap = remember(s.daily, s.avgDaily) { dailyCap(s.daily, s.avgDaily) }
+        if (s.daily.any { it > cap }) {
+            Text("Orange bars are cut short: those days were much bigger than the rest.", style = KType.tiny, color = k.muted, modifier = Modifier.padding(top = 6.dp))
+        }
     }
 }
 
@@ -489,7 +496,7 @@ private fun CatRow(name: String, fraction: Float, total: Long, color: androidx.c
         Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
         Spacer(Modifier.width(12.dp))
         Text(name, style = KType.body.copy(fontSize = KType.small.fontSize * 1.08f), color = k.ink, modifier = Modifier.weight(1f))
-        Text("${(fraction * 100).toInt().coerceAtLeast(1)}%", style = KType.tiny, color = k.muted, modifier = Modifier.width(40.dp))
-        Text(Money.format(total), style = KType.amount, color = k.ink)
+        Text(if (fraction < 0.01f) "<1%" else "${(fraction * 100).toInt()}%", style = KType.tiny, color = k.muted, textAlign = TextAlign.End)
+        Text(Money.format(total), style = KType.amount, color = k.ink, textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 84.dp))
     }
 }

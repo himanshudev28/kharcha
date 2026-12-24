@@ -148,6 +148,7 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         val c = (application as KharchaApp).container
+        c.refreshMonth()
         // Cheap catch-up on every open: only reads SMS newer than the last one processed.
         c.appScope.launch {
             val s = c.prefs.current()
@@ -250,6 +251,9 @@ private fun AppRoot(c: AppContainer, openTxn: MutableStateFlow<Long?>, openUpdat
     var adding by rememberSaveable { mutableStateOf(false) }
     var prefillPaise by rememberSaveable { mutableStateOf<Long?>(null) }
     var prefillNote by rememberSaveable { mutableStateOf<String?>(null) }
+    var prefillAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    var reviewId by rememberSaveable { mutableStateOf<Long?>(null) }
+    fun addBlank() { prefillPaise = null; prefillNote = null; prefillAt = null; reviewId = null; adding = true }
     val context = androidx.compose.ui.platform.LocalContext.current
     var hasSms by remember { mutableStateOf(SmsInbox.hasPermission(context)) }
     val smsLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -270,7 +274,7 @@ private fun AppRoot(c: AppContainer, openTxn: MutableStateFlow<Long?>, openUpdat
         floatingActionButton = {
             if (tab == Tab.ACTIVITY) {
                 FloatingActionButton(
-                    onClick = { prefillPaise = null; prefillNote = null; adding = true }, containerColor = k.inverse, contentColor = k.onInverse,
+                    onClick = ::addBlank, containerColor = k.inverse, contentColor = k.onInverse,
                     shape = RoundedCornerShape(20.dp),
                 ) { Icon(Icons.Rounded.Add, "Add expense") }
             }
@@ -288,7 +292,7 @@ private fun AppRoot(c: AppContainer, openTxn: MutableStateFlow<Long?>, openUpdat
                     onReview = { nav.navigate("review") },
                     onBudgets = { nav.switchTab(Tab.BUDGETS.route) },
                     onGrantSms = { smsLauncher.launch(arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS)) },
-                    onAdd = { prefillPaise = null; prefillNote = null; adding = true },
+                    onAdd = ::addBlank,
                     onOpenPayees = { nav.navigate("payees") },
                     onEnableCapture = openCaptureSettings,
                     update = prefs.update?.takeIf { it.build != prefs.dismissedUpdate },
@@ -321,7 +325,9 @@ private fun AppRoot(c: AppContainer, openTxn: MutableStateFlow<Long?>, openUpdat
             composable("payees") { Box(Modifier.navigationBarsPadding()) { PayeesScreen(c, onBack = { nav.popBackStack() }) } }
             composable("review") {
                 Box(Modifier.navigationBarsPadding()) {
-                    ReviewScreen(c, onBack = { nav.popBackStack() }, onAddFrom = { r -> prefillPaise = r.amountPaise; prefillNote = "From ${r.sender} SMS"; adding = true })
+                    ReviewScreen(c, onBack = { nav.popBackStack() }, onAddFrom = { r ->
+                        prefillPaise = r.amountPaise; prefillNote = "From ${r.sender} SMS"; prefillAt = r.timestamp; reviewId = r.id; adding = true
+                    })
                 }
             }
         }
@@ -335,7 +341,13 @@ private fun AppRoot(c: AppContainer, openTxn: MutableStateFlow<Long?>, openUpdat
     }
 
     txnId?.let { id -> TxnSheet(c, id, onDismiss = { openTxn.value = null }) }
-    if (adding) AddTxnSheet(c, onDismiss = { adding = false }, prefillPaise = prefillPaise, prefillNote = prefillNote)
+    if (adding) {
+        val fromReview = reviewId
+        AddTxnSheet(
+            c, onDismiss = { adding = false }, prefillPaise = prefillPaise, prefillNote = prefillNote, prefillAt = prefillAt,
+            onSaved = { fromReview?.let { c.repository.dismissReview(it) } },
+        )
+    }
 }
 
 private fun NavHostController.switchTab(route: String) {

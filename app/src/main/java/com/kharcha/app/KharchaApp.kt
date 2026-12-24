@@ -27,6 +27,16 @@ class AppContainer(private val context: Context) {
 
     /** Month shown on Home and Activity. Shared so both screens stay in step. */
     val selectedMonth = MutableStateFlow(YearMonth.now(Months.zone))
+
+    /** The real current month. Refreshed each time the app is opened, since it can stay in memory for days. */
+    val currentMonth = MutableStateFlow(selectedMonth.value)
+
+    fun refreshMonth(now: YearMonth = YearMonth.now(Months.zone)) {
+        val before = currentMonth.value
+        if (now == before) return
+        currentMonth.value = now
+        selectedMonth.compareAndSet(before, now) // was on "this month": stay on it. An older month they picked stays put.
+    }
 }
 
 class KharchaApp : Application() {

@@ -71,6 +71,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -81,8 +82,8 @@ import java.time.YearMonth
 @Immutable data class BudgetsState(val total: BudgetRow?, val totalSpent: Long, val rows: List<BudgetRow>, val daysLeft: Int, val month: YearMonth)
 
 class BudgetsViewModel(private val c: AppContainer) : ViewModel() {
-    private val ym = YearMonth.now(Months.zone)
-    val state: StateFlow<BudgetsState?> = combine(
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val state: StateFlow<BudgetsState?> = c.currentMonth.flatMapLatest { ym -> combine(
         c.db.budgets().observeAll(),
         c.db.txn().observeCategoryTotals(Months.startOf(ym), Months.endOf(ym)),
     ) { budgets, totals ->
@@ -93,7 +94,7 @@ class BudgetsViewModel(private val c: AppContainer) : ViewModel() {
             .sortedByDescending { it.spent.toDouble() / it.limit }
         val today = LocalDate.now(Months.zone)
         BudgetsState(total, spent, rows, ym.lengthOfMonth() - today.dayOfMonth + 1, ym)
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    } }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun set(key: String, paise: Long?) = viewModelScope.launch { c.repository.setBudget(key, paise) }
 }

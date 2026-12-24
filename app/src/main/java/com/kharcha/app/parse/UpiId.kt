@@ -22,7 +22,7 @@ object UpiId {
         val vpa: String,
         val kind: Kind,
         val platform: Platform,
-        /** Short readable label for lists, e.g. "Paytm QR shop ••4k56", "Rahul Sharma", "UPI ••7515". */
+        /** Short readable label for lists, e.g. "Paytm QR shop ••9k27", "Rahul Sharma", "UPI ••2836". */
         val label: String,
         /** A human/brand name could be read from the ID (e.g. "swiggy", "rahul.sharma"), so the classifier can use it. */
         val hasName: Boolean,
@@ -111,7 +111,7 @@ object UpiId {
             phoneLocal.matches(local) -> Info(vpa, Kind.PERSON, platform, "UPI ••${phoneTail(local)}", hasName = false)
             initialsDigits.matches(local) -> Info(vpa, Kind.PERSON, platform, "UPI ••$tail", hasName = false)
             nameLike.matches(local) && !businessWords.containsMatchIn(local) && platform != Platform.RAZORPAY &&
-                handle !in plainBankHandles && separators.containsMatchIn(local) ->
+                handle !in plainBankHandles && separators.containsMatchIn(local) && titleWords(local).isNotBlank() ->
                 Info(vpa, Kind.PERSON, platform, titleWords(local), hasName = true)
             local.count { it.isDigit() } > local.count { it.isLetter() } ->
                 Info(vpa, Kind.UNKNOWN, platform, "UPI ••$tail", hasName = false)
@@ -122,6 +122,10 @@ object UpiId {
             }
         }
     }
+
+    /** The name parser versions 1 and 2 made by spelling out the ID ("Blinkit Rzp", "Paytm Sfqoo"); used to spot and replace it. */
+    fun spelledOut(vpa: String?): String? = vpa?.substringBefore('@')?.split('.', '_', '-')
+        ?.map { w -> w.filter { it.isLetter() } }?.filter { it.length >= 2 }?.take(3)?.joinToString(" ")?.ifBlank { null }
 
     /** Last four digits of the phone number, ignoring a "-2" style suffix. */
     private fun phoneTail(local: String) = local.substringBefore('-').filter { it.isDigit() }.takeLast(4)

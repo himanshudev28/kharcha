@@ -44,6 +44,13 @@ object NotificationParser {
         "com.kotak811mobilebankingapp.instantsavingsupiscanandpayrecharge" to "Kotak 811",
     )
 
+    /** Banks' own apps announce every debit, including ones made in a UPI app, so the same payment can show up in both. */
+    private val bankApps = setOf(
+        "HDFC Bank", "YONO SBI", "ICICI iMobile", "Axis Mobile", "Kotak", "Kotak 811", "IDFC First", "bob World", "Canara ai1", "PNB One",
+        "Union Vyom", "IndusInd INDIE",
+    )
+    fun isBankApp(app: String?): Boolean = app in bankApps
+
     private const val I = "(?i)"
     private val ignore = Regex(
         I + listOf(

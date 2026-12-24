@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -28,17 +29,15 @@ import com.kharcha.app.ui.theme.K
 
 /**
  * Daily spend bars for one month. Days after today are drawn as a faint baseline.
- * Very large days (e.g. rent) are capped so they don't flatten the rest; they show in [over].
+ * Very large days (e.g. rent) are capped so they don't flatten the rest: they turn orange with a break mark,
+ * and the caller explains it when [dailyCap] is exceeded.
  */
 @Composable
 fun DailyBars(
     values: LongArray, daysInMonth: Int, todayIndex: Int, averagePaise: Long, description: String, modifier: Modifier = Modifier,
 ) {
     val k = K.c
-    val positive = values.filter { it > 0 }.sorted()
-    // Cap at ~1.6x the 85th percentile so one rent payment doesn't hide every other day.
-    val p85 = if (positive.isEmpty()) 1L else positive[((positive.size - 1) * 0.85).toInt()]
-    val cap = maxOf(p85 * 16 / 10, averagePaise * 2, 1L).coerceAtMost(maxOf(positive.lastOrNull() ?: 1L, 1L))
+    val cap = remember(values, averagePaise) { dailyCap(values, averagePaise) }
     Canvas(modifier.fillMaxWidth().height(110.dp).semantics { contentDescription = description }) {
         val gap = 3.dp.toPx()
         val w = (size.width - gap * (daysInMonth - 1)) / daysInMonth
@@ -63,8 +62,17 @@ fun DailyBars(
                 else -> k.ink
             }
             drawRoundRect(color, Offset(x, h - barH), Size(w, barH), CornerRadius(minOf(3.dp.toPx(), w / 2)))
+            // Break mark: this bar is cut off, so its height can't be compared with the others.
+            if (v > cap && !future) drawRect(k.surface, Offset(x, h * 0.16f), Size(w, 3.dp.toPx()))
         }
     }
+}
+
+/** Tallest value drawn to scale: ~1.6x the 85th percentile, so one rent payment doesn't hide every other day. */
+fun dailyCap(values: LongArray, averagePaise: Long): Long {
+    val positive = values.filter { it > 0 }.sorted()
+    val p85 = if (positive.isEmpty()) 1L else positive[((positive.size - 1) * 0.85).toInt()]
+    return maxOf(p85 * 16 / 10, averagePaise * 2, 1L).coerceAtMost(maxOf(positive.lastOrNull() ?: 1L, 1L))
 }
 
 /** One horizontal bar split into category segments. */
@@ -79,7 +87,7 @@ fun StackedBar(parts: List<Pair<Float, Color>>, modifier: Modifier = Modifier, h
 
 /** Paired bars per month: spent (ink) and received (green). */
 @Composable
-fun InOutBars(out: List<Long>, inn: List<Long>, highlightLast: Boolean, description: String, modifier: Modifier = Modifier) {
+fun InOutBars(out: List<Long>, inn: List<Long>, description: String, modifier: Modifier = Modifier) {
     val k = K.c
     val max = maxOf((out + inn).maxOrNull() ?: 1L, 1L).toFloat()
     Canvas(modifier.fillMaxWidth().height(128.dp).semantics { contentDescription = description }) {
@@ -92,8 +100,7 @@ fun InOutBars(out: List<Long>, inn: List<Long>, highlightLast: Boolean, descript
             val cx = slot * i + slot / 2
             val ho = (out[i] / max) * size.height
             val hi = (inn[i] / max) * size.height
-            val oc = if (highlightLast && i == n - 1) k.faint else k.ink
-            if (ho > 0) drawRoundRect(oc, Offset(cx - gap / 2 - bar, size.height - ho), Size(bar, ho), CornerRadius(4.dp.toPx()))
+            if (ho > 0) drawRoundRect(k.ink, Offset(cx - gap / 2 - bar, size.height - ho), Size(bar, ho), CornerRadius(4.dp.toPx()))
             if (hi > 0) drawRoundRect(k.green, Offset(cx + gap / 2, size.height - hi), Size(bar, hi), CornerRadius(4.dp.toPx()))
         }
     }

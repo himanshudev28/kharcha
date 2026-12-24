@@ -8,7 +8,7 @@ import com.kharcha.app.domain.TxnType
 
 internal object SmsPatterns {
     private const val I = "(?i)"
-    val vpa = Regex("$I\\b[a-z0-9][a-z0-9.\\-_]{1,}@[a-z][a-z0-9]{1,}(?![\\w@]|\\.[a-z0-9])")
+    val vpa = Regex("$I\\b[a-z0-9][a-z0-9.\\-_]{1,}@[a-z][a-z0-9]{1,}(?![\\w@]|\\.(?!ref|rrn|upi|avl)[a-z0-9])")
 
     // Always ignored, even next to a transaction verb: OTPs, explicit future debits, requests, offers.
     val hardIgnore = Regex(
@@ -22,6 +22,24 @@ internal object SmsPatterns {
             "block your .{0,40}card for transactions above", "explore possibility of retention",
         ).joinToString("|"),
     )
+
+    /**
+     * "Never share OTP/PIN/CVV" is a safety footer on real alerts, not an OTP message. Stops at a digit,
+     * so a sentence that carries an actual code is never removed.
+     */
+    val safetyFooter = Regex("$I\\b(?:never|do not|don'?t|donot) (?:ever )?(?:share|disclose|reveal|tell)\\b[^.\\d]{0,80}(?=[.!]|$)|\\bnever (?:asks?|calls?)\\b[^.\\d]{0,80}(?=[.!]|$)")
+
+    // Confirmations of money that already left: the bank texts the debit itself, so counting these would double it.
+    val beneficiaryPaid = Regex("$I\\bcredited to (?:the |your )?(?:beneficiary|payee)")
+    val intoLoan = Regex("$I\\b(?:received|credited|paid)\\b.{0,40}\\b(?:in|to|into) (?:your |the )?(?:\\w+ ){0,2}loan (?:a/c|ac|acct|account)\\b")
+    val ownDebit = Regex("$I\\b(?:debited|deducted|withdrawn)\\b|\\bdr\\.? from\\b|\\b(?:sent|paid|transferred)\\b.{0,30}\\bfrom\\b")
+    private const val BILL = "(?:loan|emi|bill|premium|policy|postpaid|prepaid|recharge|electricity|broadband|fib(?:er|re)|dth|mobile|consumer|connection|invoice|order|airtel|jio|bsnl)"
+    val billerReceipt = Regex("$I\\breceived\\b.{0,60}\\b(?:towards|for|against)\\b.{0,40}\\b$BILL\\b|\\b(?:payment|emi|premium)\\b.{0,80}\\b(?:towards|for|against)\\b.{0,60}\\b$BILL\\b.{0,60}\\breceived\\b")
+    val intoOwnAccount = Regex("$I\\b(?:in|to|into|with) (?:your|ur|my)?.{0,30}(?:a/c|\\bac\\b|\\bacct\\b|\\baccount\\b)")
+
+    // Money that came back, or came in, in messages whose first verb says the opposite.
+    val undone = Regex("$I\\b(?:been|is|was|stands) (?:successfully )?(?:reversed|refunded)\\b")
+    val sentToMe = Regex("$I\\b(?:sent|paid|transferred) by (?!you\\b).{2,80}\\bcredited\\b")
 
     // Reminder / failure / eligibility wording: only decisive when there is no completed-transaction pattern.
     val softIgnore = Regex(
@@ -46,7 +64,7 @@ internal object SmsPatterns {
 
     /** A verb that reports something that already happened. */
     val completedVerb = Regex(
-        "$I(?:\\bdebited (?:from|for|by|with|to)\\b|\\bcredited (?:to|with|in|by|for)\\b|has been (?:debited|credited)|\\bspent\\b|\\bwithdrawn\\b|\\breceived\\b|\\breversed\\b|\\brefunded\\b|\\bsent\\b)",
+        "$I(?:\\bdebited (?:from|for|by|with|to)\\b|\\bcredited (?:to|with|in|by|for)\\b|has been (?:debited|credited)|\\bspent\\b|\\bwithdrawn\\b|\\breceived\\b|\\breversed\\b|\\brefunded\\b|\\bsent\\b|\\bdr\\.? from\\b|\\bcr\\.? to\\b)",
     )
     val accountMention = Regex("$I(?:a/c|\\bacct?\\b|\\baccount\\b|\\bcard\\b|\\bupi\\b)")
     val strongVerb = Regex("$I\\b(?:debited|credited|spent|sent|received|withdrawn|deposited|deducted|paid|purchase)\\b")
@@ -104,12 +122,17 @@ object SmsParser {
         if (!BankRegistry.isBusinessSender(sender)) return ParseResult.Ignored("personal sender")
         val lower = body.lowercase()
 
-        if (P.hardIgnore.containsMatchIn(body)) return ParseResult.Ignored("not a completed transaction")
+        val completed = P.completedVerb.containsMatchIn(body) && (P.accountMention.containsMatchIn(body) || findLast4(body) != null)
+        if (P.hardIgnore.containsMatchIn(if (completed) P.safetyFooter.replace(body, " ") else body)) return ParseResult.Ignored("not a completed transaction")
         if (P.promoStrong.containsMatchIn(body)) return ParseResult.Ignored("promotion")
         val hasVerb = P.strongVerb.containsMatchIn(body)
-        val completed = P.completedVerb.containsMatchIn(body) && (P.accountMention.containsMatchIn(body) || findLast4(body) != null)
         if (!completed && P.softIgnore.containsMatchIn(body)) return ParseResult.Ignored("not a completed transaction")
         if (!completed && P.promo.containsMatchIn(body)) return ParseResult.Ignored("promotion")
+
+        if ((P.beneficiaryPaid.containsMatchIn(body) || P.intoLoan.containsMatchIn(body)) && !P.ownDebit.containsMatchIn(body)) return ParseResult.Ignored("transfer confirmation")
+        if (P.billerReceipt.containsMatchIn(body) && !P.intoOwnAccount.containsMatchIn(body) && !Regex("\\bcard\\b|bobcard|onecard").containsMatchIn(lower)) {
+            return ParseResult.Ignored("receipt from a biller")
+        }
 
         val amount = TextUtil.findAmount(body)
         val debitAt = P.debit.find(body)?.range?.first ?: Int.MAX_VALUE
@@ -133,7 +156,12 @@ object SmsParser {
             return ParseResult.NeedsReview("Foreign currency (${amount.currency.uppercase()}): enter the rupee amount", null)
         }
 
-        val type = if (debitAt <= creditAt) TxnType.DEBIT else TxnType.CREDIT
+        val type = when {
+            P.undone.containsMatchIn(body) && !lower.contains("cashback") -> TxnType.CREDIT
+            P.sentToMe.containsMatchIn(body) -> TxnType.CREDIT
+            debitAt <= creditAt -> TxnType.DEBIT
+            else -> TxnType.CREDIT
+        }
         val bank = BankRegistry.bankFor(sender, body)
         val channel = channelOf(lower)
         val vpaRaw = P.vpa.findAll(body).map { it.value }.firstOrNull { !it.contains("@upi_", true) }

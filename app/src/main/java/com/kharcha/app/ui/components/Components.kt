@@ -1,5 +1,16 @@
 package com.kharcha.app.ui.components
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -133,9 +144,10 @@ fun TxnRow(t: TxnEntity, onClick: () -> Unit, showTime: Boolean = true, modifier
     val cat = t.categoryEnum
     val meta = remember(t) {
         buildList {
+            // When comes first: long bank names push the end of this line off the screen.
+            if (showTime) add(Months.time(t.timestamp)) else add(Months.date(t.timestamp).let { "${it.dayOfMonth} ${it.month.name.take(3).lowercase().replaceFirstChar { c -> c.uppercase() }}" })
             add(cat.label)
             t.accountLabel?.let { add(it) } ?: t.sourceApp?.let { add(it) } ?: if (t.source == Source.MANUAL) add("Added by you") else Unit
-            if (showTime) add(Months.time(t.timestamp)) else add(Months.date(t.timestamp).let { "${it.dayOfMonth} ${it.month.name.take(3).lowercase().replaceFirstChar { c -> c.uppercase() }}" })
             // The account already carries the bank; show the paying app when it adds information.
             if (t.accountLabel != null) t.sourceApp?.let { add("via $it") }
         }.joinToString(" · ")
@@ -199,6 +211,50 @@ fun KChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifi
     }
 }
 
+/**
+ * One scrolling row of chips. The selected chip is kept in view with a bit of its neighbour showing,
+ * and the edges fade while there is more to scroll to, so no option is hidden without a hint.
+ */
+@Composable
+fun ChipRow(
+    labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
+    lead: (@Composable () -> Unit)? = null,
+) {
+    val bg = K.c.bg
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val side = with(density) { 20.dp.roundToPx() }
+    val peek = with(density) { 56.dp.roundToPx() }
+    val spans = remember { mutableStateMapOf<Int, IntRange>() }
+    val span = spans[selected]
+    LaunchedEffect(selected, span, scroll.viewportSize) {
+        if (span == null || scroll.viewportSize == 0) return@LaunchedEffect
+        val left = span.first + side - peek
+        val right = span.last + side + peek
+        if (left < scroll.value) scroll.animateScrollTo(left.coerceAtLeast(0))
+        else if (right > scroll.value + scroll.viewportSize) scroll.animateScrollTo(right - scroll.viewportSize)
+    }
+    Row(
+        modifier.fillMaxWidth()
+            .drawWithContent {
+                drawContent()
+                val w = 36.dp.toPx()
+                if (scroll.canScrollForward) drawRect(Brush.horizontalGradient(listOf(bg.copy(alpha = 0f), bg), size.width - w, size.width), Offset(size.width - w, 0f), Size(w, size.height))
+                if (scroll.canScrollBackward) drawRect(Brush.horizontalGradient(listOf(bg, bg.copy(alpha = 0f)), 0f, w), Offset.Zero, Size(w, size.height))
+            }
+            .horizontalScroll(scroll).padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        lead?.invoke()
+        labels.forEachIndexed { i, label ->
+            KChip(
+                label, selected = i == selected, onClick = { onSelect(i) },
+                modifier = Modifier.onPlaced { val x = it.positionInParent().x.toInt(); spans[i] = x..(x + it.size.width) },
+            )
+        }
+    }
+}
+
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val k = K.c
@@ -237,7 +293,7 @@ fun NoticeRow(
     ) {
         if (badge != null) {
             Box(Modifier.size(26.dp).clip(CircleShape).background(tone), contentAlignment = Alignment.Center) {
-                Text(badge, style = KType.smallM, color = Color.White, textAlign = TextAlign.Center)
+                Text(badge, style = KType.smallM, color = if (k.isDark) k.bg else Color.White, textAlign = TextAlign.Center)
             }
             Spacer(Modifier.width(12.dp))
         } else if (icon != null) {

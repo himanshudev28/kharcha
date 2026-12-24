@@ -92,7 +92,7 @@ fun PayeesScreen(c: AppContainer, onBack: () -> Unit) {
                 Text("Name your payees", style = KType.title, color = k.ink)
             }
             Text(
-                "Your bank's SMS only shows a UPI ID for these. Name each once — every past and future payment to it updates.",
+                "Your bank's SMS only shows a UPI ID for these. Name each one once, and its past and future payments update.",
                 style = KType.small, color = k.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
         }
@@ -119,7 +119,7 @@ private fun PayeeRow(p: PayeeSummary, onClick: () -> Unit, modifier: Modifier = 
     val info = remember(p.vpa) { UpiId.parse(p.vpa) }
     val sub = remember(p) {
         listOfNotNull(
-            info?.platform?.label?.let { if (info.kind == UpiId.Kind.SHOP_QR) "$it QR" else it },
+            info?.platform?.label?.let { if (p.label?.contains(" QR ") == true) "$it QR" else it },
             "${p.count} payment${if (p.count > 1) "s" else ""}",
             "last " + Months.date(p.lastTimestamp).let { "${it.dayOfMonth} ${Months.short(java.time.YearMonth.from(it))}" },
         ).joinToString(" · ")
@@ -154,14 +154,16 @@ private fun NameSheet(c: AppContainer, p: PayeeSummary, onDismiss: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val info = remember(p.vpa) { UpiId.parse(p.vpa) }
-    val real = !MerchantCleaner.isSynthetic(p.label, p.vpa)
+    val real = info?.hasName == true || !MerchantCleaner.isSynthetic(p.label, p.vpa)
     var name by rememberSaveable(p.merchantKey) { mutableStateOf(if (real) p.label.orEmpty() else "") }
     var category by rememberSaveable(p.merchantKey) { mutableStateOf(if (info?.kind == UpiId.Kind.PERSON) Category.PEOPLE.name else null) }
 
     fun close() = scope.launch { state.hide() }.invokeOnCompletion { onDismiss() }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = k.surface) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding().imePadding()) {
+        // The category list is long, so it scrolls on its own and Save stays in reach.
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Text(p.label ?: "Unknown payee", style = KType.section, color = k.ink)
             Text(
                 listOfNotNull(p.vpa, Money.format(p.totalPaise)).joinToString(" · "),
@@ -179,19 +181,31 @@ private fun NameSheet(c: AppContainer, p: PayeeSummary, onDismiss: () -> Unit) {
                 ),
             )
             Text("Category", style = KType.section, color = k.ink, modifier = Modifier.padding(top = 20.dp, bottom = 10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.animateContentSize()) {
-                categoriesFor(TxnType.DEBIT).filter { it != Category.OTHER && it != Category.TRANSFER }.forEach { cat ->
-                    KChip(cat.label, category == cat.name, onClick = { category = cat.name }, leading = { CategorySwatch(cat) })
-                }
-                // Money moved to your own wallet/account (e.g. your Paytm number) isn't spending.
-                KChip("My own account", category == Category.TRANSFER.name, onClick = { category = Category.TRANSFER.name }, leading = { CategorySwatch(Category.TRANSFER) })
+            // A phone-number ID is most likely a person or yourself, so those two come first.
+            // Money moved to your own wallet/account (e.g. your Paytm number) isn't spending.
+            val options = remember(info) {
+                val all = categoriesFor(TxnType.DEBIT).filter { it != Category.OTHER }
+                if (info?.kind == UpiId.Kind.PERSON) listOf(Category.PEOPLE, Category.TRANSFER).let { top -> top + (all - top.toSet()) } else all
             }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.animateContentSize()) {
+                options.forEach { cat ->
+                    KChip(
+                        if (cat == Category.TRANSFER) "My own account" else cat.label, category == cat.name,
+                        onClick = { category = cat.name }, leading = { CategorySwatch(cat) },
+                    )
+                }
+            }
+            if (category == Category.TRANSFER.name) {
+                Text("Moving money to yourself won't count as spending.", style = KType.small, color = k.muted, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Text(
-                "Applies to all ${p.count} payment${if (p.count > 1) "s" else ""}, past and future",
-                style = KType.small, color = k.muted, modifier = Modifier.padding(top = 14.dp),
+                if (p.count > 1) "Applies to all ${p.count} payments so far, and future ones" else "Applies to this payment and future ones",
+                style = KType.small, color = k.muted, modifier = Modifier.padding(top = 12.dp),
             )
             PrimaryButton(
-                "Save", enabled = category != null, modifier = Modifier.padding(top = 18.dp),
+                "Save", enabled = category != null, modifier = Modifier.padding(top = 10.dp),
                 onClick = {
                     val cat = category?.let { Category.of(it) } ?: return@PrimaryButton
                     scope.launch {
@@ -203,6 +217,7 @@ private fun NameSheet(c: AppContainer, p: PayeeSummary, onDismiss: () -> Unit) {
             TextButton(onClick = { close() }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp)) {
                 Text("Skip", style = KType.smallM, color = k.muted)
             }
+        }
         }
     }
 }

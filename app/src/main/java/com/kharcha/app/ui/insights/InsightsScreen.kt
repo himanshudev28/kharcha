@@ -1,5 +1,6 @@
 package com.kharcha.app.ui.insights
 
+import com.kharcha.app.ui.components.ChipRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -79,12 +80,7 @@ fun InsightsScreen(vm: InsightsViewModel, contentPadding: PaddingValues, onEnabl
             Text("Insights", style = KType.title, color = k.ink, modifier = Modifier.padding(horizontal = H).padding(top = 24.dp))
         }
         item(key = "tabs", contentType = "tabs") {
-            Row(
-                Modifier.fillMaxWidth().padding(top = 14.dp).horizontalScroll(rememberScrollState()).padding(horizontal = H),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                InsightsTab.entries.forEachIndexed { i, t -> KChip(t.label, selected = i == tabIdx, onClick = { tabIdx = i }) }
-            }
+            ChipRow(InsightsTab.entries.map { it.label }, tabIdx, onSelect = { tabIdx = it }, modifier = Modifier.padding(top = 14.dp))
         }
         if (s == null) return@LazyColumn
         if (!s.hasData) {
@@ -93,12 +89,7 @@ fun InsightsScreen(vm: InsightsViewModel, contentPadding: PaddingValues, onEnabl
         }
         if (tab != InsightsTab.OVERVIEW && tab != InsightsTab.MONEY_FLOW) {
             item(key = "period", contentType = "period") {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState()).padding(horizontal = H),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Period.entries.forEach { p -> KChip(p.label, selected = p == s.period, onClick = { vm.setPeriod(p) }) }
-                }
+                ChipRow(Period.entries.map { it.label }, s.period.ordinal, onSelect = { vm.setPeriod(Period.entries[it]) }, modifier = Modifier.padding(top = 10.dp))
             }
         }
         when (tab) {
@@ -132,7 +123,7 @@ private fun LazyListScope.overviewItems(o: OverviewState, s: InsightsState) {
             }
             Spacer(Modifier.height(18.dp))
             val desc = remember(o) { o.months.joinToString("; ") { "${Months.short(it.ym)}: spent ${Money.format(it.out)}, received ${Money.format(it.inn)}" } }
-            InOutBars(o.months.map { it.out }, o.months.map { it.inn }, highlightLast = o.anchor == YearMonth.now(Months.zone), description = desc)
+            InOutBars(o.months.map { it.out }, o.months.map { it.inn }, description = desc)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 o.months.forEach { Text(Months.short(it.ym), style = KType.tiny, color = k.muted, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.weight(1f)) }
             }
@@ -258,7 +249,7 @@ private fun LazyListScope.paidViaItems(s: InsightsState, onEnableCapture: () -> 
         val colors = slices.mapIndexed { i, sl -> sliceColor(sl.label, i, k) }
         KCard(cardMod) {
             Text("Paid via", style = KType.section, color = k.ink)
-            Text("Where your ${s.period.label.lowercase()} of spending went", style = KType.small, color = k.muted, modifier = Modifier.padding(top = 2.dp))
+            Text(if (s.period == Period.ONE) "Where this month's spending went" else "Where your last ${s.period.label} of spending went", style = KType.small, color = k.muted, modifier = Modifier.padding(top = 2.dp))
             Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 DonutChart(
                     values = slices.map { it.paise.toFloat() }, colors = colors,
@@ -292,13 +283,18 @@ private fun LazyListScope.paidViaItems(s: InsightsState, onEnableCapture: () -> 
     if (hasUpi && pv.appKnownShare < 0.6f) {
         item(key = "pv-nudge", contentType = "card") {
             val k = K.c
+            val on = com.kharcha.app.capture.PaymentNotificationListener.isEnabled(androidx.compose.ui.platform.LocalContext.current)
             KCard(cardMod) {
                 Text("Which app did you pay with?", style = KType.section, color = k.ink)
                 Text(
-                    "Turn on payment-app capture to see Google Pay, PhonePe or Paytm for each payment — and real shop names instead of QR codes.",
-                    style = KType.small, color = k.muted, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
+                    if (on) "Payment-app alerts are on, so new payments will show the app you used. Older ones came from bank SMS, which doesn't say."
+                    else "Turn on payment-app alerts to see Google Pay, PhonePe or Paytm for each payment, and real shop names instead of QR codes.",
+                    style = KType.small, color = k.muted, modifier = Modifier.padding(top = 4.dp),
                 )
-                SecondaryButton("Turn on payment-app capture", onEnableCapture)
+                if (!on) {
+                    Spacer(Modifier.height(14.dp))
+                    SecondaryButton("Turn on payment-app alerts", onEnableCapture)
+                }
             }
         }
     }
@@ -355,7 +351,7 @@ private fun LazyListScope.habitsItems(s: InsightsState) {
                 Text("Nothing under ₹200 in this period.", style = KType.small, color = k.muted, modifier = Modifier.padding(top = 4.dp))
             } else {
                 Text("Small payments", style = KType.small, color = k.muted)
-                Text("${h.smallCount} UPI payments under ₹200", style = KType.amountL, color = k.ink, modifier = Modifier.padding(top = 4.dp))
+                Text("${h.smallCount} UPI payment${if (h.smallCount == 1) "" else "s"} under ₹200", style = KType.amountL, color = k.ink, modifier = Modifier.padding(top = 4.dp))
                 Text(
                     "= ${Money.format(h.smallTotal)} · avg ${Money.format(h.smallAvg)} · ${(h.smallShareOfCount * 100).toInt()}% of your payments",
                     style = KType.small, color = k.muted, modifier = Modifier.padding(top = 6.dp),
@@ -367,7 +363,7 @@ private fun LazyListScope.habitsItems(s: InsightsState) {
         val k = K.c
         KCard(cardMod) {
             Text("When you spend", style = KType.section, color = k.ink)
-            Text("Darker means more spent in that slot", style = KType.small, color = k.muted, modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
+            Text("Stronger green means more spent in that slot", style = KType.small, color = k.muted, modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
             SpendHeatmap(h.heat, s.heatDescription)
             val day = h.busiestDay
             if (day != null) {
@@ -386,7 +382,7 @@ private fun LazyListScope.habitsItems(s: InsightsState) {
             } else {
                 Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
                     Text(Money.format(h.lateNightTotal), style = KType.amountM, color = k.ink, maxLines = 1)
-                    Text("  ·  ${h.lateNightCount} payments", style = KType.small, color = k.muted, modifier = Modifier.padding(bottom = 2.dp), maxLines = 1)
+                    Text("  ·  ${h.lateNightCount} payment${if (h.lateNightCount == 1) "" else "s"}", style = KType.small, color = k.muted, modifier = Modifier.padding(bottom = 2.dp), maxLines = 1)
                 }
             }
         }
@@ -438,7 +434,7 @@ private fun LazyListScope.moneyFlowItems(s: InsightsState) {
                 )
                 val values = remember(b) { b.points.map { it.balancePaise } }
                 BalanceLineChart(
-                    values, fmtDay(b.points.first().day), fmtDay(b.points.last().day),
+                    values, remember(b) { b.points.map { it.day.toEpochDay() } }, fmtDay(b.points.first().day), fmtDay(b.points.last().day),
                     description = "Balance of ${b.account} from ${Money.format(values.first())} to ${Money.format(b.latest)}, low ${Money.format(values.min())}, high ${Money.format(values.max())}",
                 )
             }
@@ -454,7 +450,7 @@ private fun LazyListScope.moneyFlowItems(s: InsightsState) {
             }
             Text("Last 12 months", style = KType.small, color = k.muted, modifier = Modifier.padding(top = 2.dp, bottom = 16.dp))
             InOutBars(
-                f.monthly.map { it.spend }, f.monthly.map { it.income }, highlightLast = true,
+                f.monthly.map { it.spend }, f.monthly.map { it.income },
                 description = f.monthly.joinToString("; ") { "${Months.short(it.month)}: spent ${Money.format(it.spend)}, income ${Money.format(it.income)}" },
             )
             Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {

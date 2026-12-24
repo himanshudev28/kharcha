@@ -45,6 +45,19 @@ jobs:
             exit 1
           fi
 
+      # The step above catches uncommitted changes; this one catches a released schema that was edited and committed.
+      - name: Released database schemas are frozen
+        run: |
+          TAG=$(git ls-remote --tags --sort=-v:refname origin 'v*' | head -1 | sed 's#.*refs/tags/##')
+          if [ -z "$TAG" ]; then echo "No release yet"; exit 0; fi
+          git fetch --quiet --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+          CHANGED=$(git diff --name-only --diff-filter=MD "$TAG" HEAD -- app/schemas)
+          if [ -n "$CHANGED" ]; then
+            echo "::error::Schema files already released in $TAG were changed or removed: $CHANGED. Bump the Room version and add a Migration instead."
+            exit 1
+          fi
+          echo "Schemas released in $TAG are unchanged"
+
       - name: Upload reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -130,7 +143,10 @@ jobs:
           case "$STATE" in
             done) echo "Release $TAG is already published (re-run)." ;;
             none)
-              gh release create "$TAG" "$APK" -R "$GITHUB_REPOSITORY" \
+              # Re-running an old build must not make it "latest": the app would then stop offering newer ones.
+              NEWEST=$(gh release list -R "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '[.[].tagName | capture("^v1\\.0\\.(?<n>[0-9]+)$").n | tonumber] | max // 0')
+              LATEST=true; [ "$BUILD_NUMBER" -lt "$NEWEST" ] && LATEST=false
+              gh release create "$TAG" "$APK" -R "$GITHUB_REPOSITORY" --latest=$LATEST \
                 --title "Kharcha 1.0.${BUILD_NUMBER}" \
                 --notes "Install this APK over your existing Kharcha: your data is kept. Or turn on Settings › App updates to get updates inside the app." \
                 --generate-notes \

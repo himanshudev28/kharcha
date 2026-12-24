@@ -33,7 +33,7 @@ object MerchantCleaner {
         return Clean(TextUtil.titleCase(s), null)
     }
 
-    /** Readable label for a UPI ID, via [UpiId] so every screen agrees ("UPI ••7515", "Paytm QR shop ••4k56", "Rahul Sharma"). */
+    /** Readable label for a UPI ID, via [UpiId] so every screen agrees ("UPI ••2836", "Paytm QR shop ••9k27", "Rahul Sharma"). */
     fun fromVpa(vpa: String): String? = UpiId.parse(vpa)?.label
 
     /**

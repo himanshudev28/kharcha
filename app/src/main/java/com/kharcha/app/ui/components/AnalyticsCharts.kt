@@ -98,10 +98,10 @@ fun SpendHeatmap(heat: List<LongArray>, description: String, modifier: Modifier 
     }
 }
 
-/** Balance line with soft area fill; min / max / latest are marked and labelled below. */
+/** Balance line with soft area fill, spaced by [days] (epoch days) so gaps between messages show as gaps in time; min / max / latest are marked and labelled below. */
 @Composable
 fun BalanceLineChart(
-    values: List<Long>, startLabel: String, endLabel: String, description: String,
+    values: List<Long>, days: List<Long>, startLabel: String, endLabel: String, description: String,
     modifier: Modifier = Modifier, color: Color = K.c.green,
 ) {
     val k = K.c
@@ -110,12 +110,14 @@ fun BalanceLineChart(
     Column(modifier.fillMaxWidth()) {
         Canvas(Modifier.fillMaxWidth().height(150.dp).semantics { contentDescription = description }) {
             val n = values.size
-            if (n < 2) return@Canvas
+            if (n < 2 || days.size != n) return@Canvas
+            val first = days.first()
+            val range = maxOf(days.last() - first, 1L).toFloat()
             val pad = 6.dp.toPx()
             val w = size.width - pad * 2
             val h = size.height - pad * 2
             val span = maxOf(hi - lo, 1L).toFloat()
-            fun px(i: Int) = pad + w * i / (n - 1)
+            fun px(i: Int) = pad + w * (days[i] - first) / range
             fun py(v: Long) = pad + h - (v - lo) / span * h
             val line = Path()
             var prevX = px(0); var prevY = py(values[0])

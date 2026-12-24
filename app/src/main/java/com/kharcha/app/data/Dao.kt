@@ -15,6 +15,10 @@ import kotlinx.coroutines.flow.Flow
  */
 private const val COUNTED = "excluded = 0 AND category != 'TRANSFER'"
 
+/** Money from a payee is only re-filed when the payee turns out to be the user's own account. */
+private const val PAYEE_WIDE = """merchantKey = :key AND ((userCategory = 0 AND category != 'TRANSFER') OR category = :previous)
+    AND (type = 'DEBIT' OR :category = 'TRANSFER')"""
+
 @Dao
 interface TxnDao {
     @Query("SELECT * FROM txn WHERE timestamp >= :from AND timestamp < :to ORDER BY timestamp DESC, id DESC")
@@ -75,12 +79,12 @@ interface TxnDao {
     /** Candidate duplicates captured from another source within a time window. */
     @Query(
         """SELECT * FROM txn WHERE amountPaise = :amount AND type = :type AND timestamp BETWEEN :from AND :to
-           ORDER BY ABS(timestamp - :at) LIMIT 5""",
+           ORDER BY ABS(timestamp - :at) LIMIT 10""",
     )
     suspend fun nearby(amount: Long, type: String, at: Long, from: Long, to: Long): List<TxnEntity>
 
-    @Query("SELECT * FROM txn WHERE refNo = :ref AND amountPaise = :amount AND type = :type LIMIT 1")
-    suspend fun byRef(ref: String, amount: Long, type: String): TxnEntity?
+    @Query("SELECT * FROM txn WHERE refNo = :ref AND amountPaise = :amount AND type = :type AND timestamp BETWEEN :from AND :to LIMIT 5")
+    suspend fun byRef(ref: String, amount: Long, type: String, from: Long, to: Long): List<TxnEntity>
 
     @Query("SELECT EXISTS(SELECT 1 FROM txn WHERE smsKey = :key)")
     suspend fun existsSmsKey(key: String): Boolean
@@ -88,12 +92,12 @@ interface TxnDao {
     @Query("SELECT EXISTS(SELECT 1 FROM txn WHERE notifKey = :key)")
     suspend fun existsNotifKey(key: String): Boolean
 
-    /** A notification-sourced row from the same app with the same amount/type close in time (re-posted notification). */
+    /** Notification-sourced rows from the same app with the same amount/type close in time; caller compares the payee. */
     @Query(
         """SELECT * FROM txn WHERE notifKey IS NOT NULL AND amountPaise = :amount AND type = :type AND sourceApp = :app
-           AND timestamp BETWEEN :from AND :to LIMIT 1""",
+           AND timestamp BETWEEN :from AND :to LIMIT 10""",
     )
-    suspend fun notifDuplicate(amount: Long, type: String, app: String, from: Long, to: Long): TxnEntity?
+    suspend fun notifLookalikes(amount: Long, type: String, app: String, from: Long, to: Long): List<TxnEntity>
 
     /** SMS-sourced rows with the same amount/type in a window; caller compares sender and text. */
     @Query(
@@ -102,7 +106,7 @@ interface TxnDao {
     )
     suspend fun smsLookalikes(amount: Long, type: String, from: Long, to: Long): List<TxnEntity>
 
-    /** Same as [counterpart] but returns several candidates so the caller can apply stricter rules. */
+    /** Possible other halves of a self-transfer: same amount, opposite direction, a different account, close in time. */
     @Query(
         """SELECT * FROM txn WHERE amountPaise = :amount AND type = :type AND id != :excludeId
            AND timestamp BETWEEN :from AND :to AND category != 'TRANSFER' AND source IN ('SMS', 'DEMO')
@@ -123,8 +127,9 @@ interface TxnDao {
         """SELECT merchantKey, merchant AS label,
            (SELECT t2.vpa FROM txn t2 WHERE t2.merchantKey = txn.merchantKey AND t2.vpa IS NOT NULL LIMIT 1) AS vpa,
            COUNT(*) AS count, SUM(amountPaise) AS totalPaise, MAX(timestamp) AS lastTimestamp FROM txn
-           WHERE type = 'DEBIT' AND category = 'OTHER' AND userCategory = 0 AND excluded = 0 AND merchantKey IS NOT NULL
-           AND merchantKey NOT IN (SELECT merchantKey FROM merchant_rule WHERE displayName IS NOT NULL)
+           WHERE type = 'DEBIT' AND userCategory = 0 AND excluded = 0 AND merchantKey IS NOT NULL
+           AND (category = 'OTHER' OR (category = 'PEOPLE' AND merchant LIKE 'UPI ••%'))
+           AND merchantKey NOT IN (SELECT merchantKey FROM merchant_rule WHERE displayName IS NOT NULL OR category != 'OTHER')
            GROUP BY merchantKey ORDER BY totalPaise DESC""",
     )
     fun observeUnnamedPayees(): Flow<List<PayeeSummary>>
@@ -132,23 +137,25 @@ interface TxnDao {
     @Query("UPDATE txn SET merchant = :name WHERE merchantKey = :key")
     suspend fun renameMerchant(key: String, name: String)
 
-    /** Never touches rows the user categorised by hand, or transfers (card bills, self-transfers). */
-    @Query("UPDATE txn SET category = :category, userCategory = 1 WHERE merchantKey = :key AND type = 'DEBIT' AND userCategory = 0 AND category != 'TRANSFER'")
-    suspend fun setCategoryForKey(key: String, category: String)
+    /**
+     * Files a payee's payments under [category]. Payments the user categorised one by one, and transfers
+     * (card bills, self-transfers), are left alone unless they only carry the payee's [previous] category.
+     */
+    @Query("UPDATE txn SET category = :category WHERE $PAYEE_WIDE")
+    suspend fun setCategoryForPayee(key: String, category: String, previous: String?)
+
+    /** How many payments other than [exceptId] [setCategoryForPayee] would change. */
+    @Query("SELECT COUNT(*) FROM txn WHERE id != :exceptId AND category != :category AND $PAYEE_WIDE")
+    suspend fun countForPayee(key: String, category: String, previous: String?, exceptId: Long): Int
+
+    @Query("SELECT * FROM txn WHERE merchantKey = :key AND type = 'CREDIT' AND category = 'TRANSFER'")
+    suspend fun transferCredits(key: String): List<TxnEntity>
 
     @Query("SELECT * FROM txn WHERE id > :afterId ORDER BY id LIMIT :limit")
     suspend fun page(afterId: Long, limit: Int): List<TxnEntity>
 
     @Query("UPDATE txn SET merchantKey = :key WHERE id = :id")
     suspend fun setMerchantKey(id: Long, key: String?)
-
-    /** Possible self-transfer counterpart: same amount, opposite direction, a different account, close in time. */
-    @Query(
-        """SELECT * FROM txn WHERE amountPaise = :amount AND type = :type AND id != :excludeId
-           AND timestamp BETWEEN :from AND :to AND category != 'TRANSFER' AND source IN ('SMS', 'DEMO')
-           AND last4 IS NOT NULL AND last4 != :last4 LIMIT 1""",
-    )
-    suspend fun counterpart(amount: Long, type: String, excludeId: Long, last4: String, from: Long, to: Long): TxnEntity?
 
     @Query("SELECT smsKey FROM txn WHERE smsKey IS NOT NULL AND timestamp >= :from")
     suspend fun smsKeysSince(from: Long): List<String>
@@ -161,12 +168,6 @@ interface TxnDao {
 
     @Delete
     suspend fun delete(t: TxnEntity)
-
-    @Query("UPDATE txn SET category = :category WHERE merchantKey = :key AND userCategory = 0 AND type = 'DEBIT' AND category != 'TRANSFER'")
-    suspend fun recategorizeMerchant(key: String, category: String): Int
-
-    @Query("SELECT COUNT(*) FROM txn WHERE merchantKey = :key AND type = 'DEBIT'")
-    suspend fun countForMerchant(key: String): Int
 
     @Query("DELETE FROM txn WHERE source = 'DEMO'")
     suspend fun deleteDemo()

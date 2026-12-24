@@ -24,6 +24,7 @@ object Updates {
     private const val HOUR = 60 * 60_000L
     private const val DAY = 24 * HOUR
     private val running = Mutex()
+    @Volatile private var lastAttempt = 0L
 
     /** Checks GitHub and remembers the answer so Home and Settings can show it offline. */
     suspend fun check(c: AppContainer): CheckResult {
@@ -41,7 +42,12 @@ object Updates {
         val before = c.prefs.current()
         if (!before.autoUpdateCheck) return@withLock
         // The one-off and periodic jobs can land together; don't ask GitHub twice.
-        if (System.currentTimeMillis() - before.lastUpdateCheck !in 0 until HOUR) check(c)
+        val now = System.currentTimeMillis()
+        // Failed attempts count too, so two queued jobs can't retry back to back.
+        if (now - before.lastUpdateCheck !in 0 until HOUR && now - lastAttempt !in 0 until HOUR) {
+            lastAttempt = now
+            check(c)
+        }
         // Re-read: the switch may have been turned off while the request was in flight.
         val s = c.prefs.current()
         val info = s.update ?: return@withLock

@@ -144,10 +144,11 @@ object UpdateInstaller {
     private fun parseConfirm(uri: String): Intent = Intent.parseUri(uri, Intent.URI_INTENT_SCHEME)
 
     private suspend fun finish(app: KharchaApp, state: InstallState) {
+        // Clear the saved session before the state allows a new attempt, so the two can't cross over.
+        app.container.prefs.setInstallSession(null)
+        app.container.notifier.cancelUpdateReady()
         activeSession = null
         _state.value = state
-        app.container.notifier.cancelUpdateReady()
-        app.container.prefs.setInstallSession(null)
     }
 
     /** Runs on the main thread, like [start] and [restore]. */
@@ -155,7 +156,9 @@ object UpdateInstaller {
         val app = context.applicationContext as KharchaApp
         val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
         // After a process restart only the saved id says which session is ours.
-        val current = activeSession ?: app.container.prefs.installSession()?.first
+        val saved = if (activeSession == null) app.container.prefs.installSession()?.first else null
+        // Read the live id again: a new attempt may have started while the saved one was loading.
+        val current = activeSession ?: saved
         // Late callbacks from abandoned sessions must not touch a newer attempt.
         if (id != current || (_state.value is InstallState.Downloading && id != activeSession)) return
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
@@ -163,9 +166,9 @@ object UpdateInstaller {
             val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java) ?: return
             confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             activeSession = id
-            _state.value = InstallState.Installing(confirm)
-            // Saved as a URI (it only carries the session id) so it survives the process being killed.
+            // Saved first, as a URI (it only carries the session id), so it survives the process being killed.
             app.container.prefs.setInstallSession(id, confirm.toUri(Intent.URI_INTENT_SCHEME))
+            _state.value = InstallState.Installing(confirm)
             // Android blocks activity launches from the background, so there the notification tap launches it.
             if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 runCatching { context.startActivity(confirm) }

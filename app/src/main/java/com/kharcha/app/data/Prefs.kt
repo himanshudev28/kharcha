@@ -130,16 +130,9 @@ class Prefs(private val context: Context) {
         return fresh
     }
 
-    suspend fun clearAll() = context.store.edit { p ->
-        val onboarded = p[K.onboarded] ?: false
-        // The update choice isn't user data, and its background job stays scheduled.
-        val autoUpdate = p[K.autoUpdateCheck] ?: false
-        val session = p[K.installSession]
-        val confirm = p[K.installConfirm]
-        p.clear()
-        session?.let { p[K.installSession] = it }
-        confirm?.let { p[K.installConfirm] = it }
-        p[K.autoUpdateCheck] = autoUpdate
-        p[K.onboarded] = onboarded
+    /** For "Delete everything": forgets what came from the user's data. App lock, theme and alert choices stay as they set them. */
+    suspend fun clearHistory() = context.store.edit { p ->
+        p.remove(K.alerted)
+        p.remove(K.lastSmsSync)
     }
 }

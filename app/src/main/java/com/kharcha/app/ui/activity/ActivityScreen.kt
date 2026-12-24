@@ -1,5 +1,6 @@
 package com.kharcha.app.ui.activity
 
+import com.kharcha.app.ui.components.ChipRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -110,7 +111,8 @@ class ActivityViewModel(private val c: AppContainer) : ViewModel() {
                 TxnFilter.SPENT -> t.type == TxnType.DEBIT && t.counted
                 TxnFilter.RECEIVED -> t.type == TxnType.CREDIT && t.counted
                 TxnFilter.TRANSFERS -> !t.counted
-                TxnFilter.UNNAMED -> t.type == TxnType.DEBIT && t.counted && t.categoryEnum == Category.OTHER
+                TxnFilter.UNNAMED -> t.type == TxnType.DEBIT && t.counted &&
+                    (t.categoryEnum == Category.OTHER || (t.categoryEnum == Category.PEOPLE && t.merchant?.startsWith("UPI ••") == true))
             }
             passFilter && (cat == null || t.categoryEnum == cat) && (q.isEmpty() || matches(t, q, qPaise))
         }
@@ -184,12 +186,10 @@ fun ActivityScreen(
             }
         }
         item(key = "chips") {
-            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
-                cat?.let { c ->
-                    item(key = "cat") { KChip(c.label, true, onClick = { vm.category.value = null }, leading = { CategorySwatch(c) }) }
-                }
-                items(TxnFilter.entries, key = { it.name }) { tf -> KChip(tf.label, f == tf, onClick = { vm.filter.value = tf }) }
-            }
+            ChipRow(
+                TxnFilter.entries.map { it.label }, f.ordinal, onSelect = { vm.filter.value = TxnFilter.entries[it] }, modifier = Modifier.padding(top = 12.dp),
+                lead = cat?.let { c -> { KChip(c.label, true, onClick = { vm.category.value = null }, leading = { CategorySwatch(c) }) } },
+            )
         }
         if (review > 0) {
             item(key = "review") {
@@ -202,7 +202,7 @@ fun ActivityScreen(
         if (s != null && s.count > 0) {
             item(key = "summary") {
                 Text(
-                    "${s.count} transactions · spent ${Money.format(s.spent)} · received ${Money.format(s.received)}",
+                    "${s.count} transaction${if (s.count == 1) "" else "s"} · spent ${Money.format(s.spent)} · received ${Money.format(s.received)}",
                     style = KType.tiny, color = k.muted, modifier = Modifier.padding(horizontal = 20.dp).padding(top = 14.dp),
                 )
             }

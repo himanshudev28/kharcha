@@ -12,9 +12,13 @@ import java.time.format.DateTimeFormatter
 object CsvExport {
     private val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
+    /** Returns how many rows were written; throws if the file can't be written. */
     suspend fun write(context: Context, c: AppContainer, uri: Uri): Int = withContext(Dispatchers.IO) {
         val rows = c.db.txn().allSince(0)
-        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { w ->
+        // "wt" empties an existing file first, so a shorter export can't leave old rows at the end.
+        val out = runCatching { context.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
+            ?: context.contentResolver.openOutputStream(uri) ?: throw java.io.IOException("Couldn't open the file")
+        out.bufferedWriter().use { w ->
             w.write("\uFEFFdate,type,amount,category,merchant,account,channel,source,counted,note,upi_id,reference\n")
             rows.forEach { t ->
                 val date = Instant.ofEpochMilli(t.timestamp).atZone(Months.zone).format(fmt)

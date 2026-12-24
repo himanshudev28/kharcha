@@ -58,7 +58,7 @@ fun ReviewScreen(c: AppContainer, onBack: () -> Unit, onAddFrom: (ReviewEntity) 
                 Text(r.reason, style = KType.small, color = k.warn, modifier = Modifier.padding(top = 4.dp))
                 Text(r.body, style = KType.tiny.copy(fontFamily = FontFamily.Monospace, lineHeight = 18.sp), color = k.muted, modifier = Modifier.padding(top = 8.dp))
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryButton("Add as transaction", onClick = { onAddFrom(r); scope.launch { c.repository.dismissReview(r.id) } })
+                    SecondaryButton("Add as transaction", onClick = { onAddFrom(r) }) // leaves the list once it is saved
                     SecondaryButton("Dismiss", onClick = { scope.launch { c.repository.dismissReview(r.id) } })
                 }
             }

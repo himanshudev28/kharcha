@@ -19,7 +19,7 @@ class UpiPayeeTest {
     }
 
     @Test fun bobQrDebit() {
-        val t = parse("Rs.150.00 Dr. from A/C XXXXXX4821 and Cr. to paytmqr28100512345678wxyzq19k27@paytm. Ref:111122223333. AvlBal:Rs18420.75(2026:12:17 11:44:52). Not you? Call 18005700/5000-BOB")
+        val t = parse("Rs.150.00 Dr. from A/C XXXXXX4821 and Cr. to paytmqr28100512345678wxyzq19k27@paytm. Ref:111122223333. AvlBal:Rs18420.75(2026:01:01 10:00:00). Not you? Call 18005700/5000-BOB")
         assertEquals(TxnType.DEBIT, t.type)
         assertEquals(15_000L, t.amountPaise)
         assertEquals("4821", t.last4)
@@ -30,7 +30,7 @@ class UpiPayeeTest {
     }
 
     @Test fun bobUpiIdDebit() {
-        val t = parse("Rs.1.00 Dr. from A/C XXXXXX4821 and Cr. to rk4412836@oksbi. Ref:444455556666. AvlBal:Rs18940.75(2026:12:15 12:55:17). Not you? Call 18005700/5000-BOB")
+        val t = parse("Rs.1.00 Dr. from A/C XXXXXX4821 and Cr. to rk4412836@oksbi. Ref:444455556666. AvlBal:Rs18940.75(2026:01:01 10:00:00). Not you? Call 18005700/5000-BOB")
         assertEquals(TxnType.DEBIT, t.type)
         assertEquals(100L, t.amountPaise)
         assertEquals("4821", t.last4)
@@ -42,7 +42,7 @@ class UpiPayeeTest {
     }
 
     @Test fun bobCredit() {
-        val t = parse("Rs.500.00 Cr. to A/C XXXXXX4821 from vpa 9876543210@ybl (UPI Ref:123456789012). AvlBal:Rs18920.75(2026:12:17 11:44:52). Not you? Call 18005700/5000-BOB")
+        val t = parse("Rs.500.00 Cr. to A/C XXXXXX4821 from vpa 9876543210@ybl (UPI Ref:123456789012). AvlBal:Rs18920.75(2026:01:01 10:00:00). Not you? Call 18005700/5000-BOB")
         assertEquals(TxnType.CREDIT, t.type)
         assertEquals(50_000L, t.amountPaise)
         assertEquals("4821", t.last4)
