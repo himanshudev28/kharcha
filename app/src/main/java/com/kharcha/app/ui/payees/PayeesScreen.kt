@@ -183,6 +183,8 @@ private fun NameSheet(c: AppContainer, p: PayeeSummary, onDismiss: () -> Unit) {
                 categoriesFor(TxnType.DEBIT).filter { it != Category.OTHER && it != Category.TRANSFER }.forEach { cat ->
                     KChip(cat.label, category == cat.name, onClick = { category = cat.name }, leading = { CategorySwatch(cat) })
                 }
+                // Money moved to your own wallet/account (e.g. your Paytm number) isn't spending.
+                KChip("My own account", category == Category.TRANSFER.name, onClick = { category = Category.TRANSFER.name }, leading = { CategorySwatch(Category.TRANSFER) })
             }
             Text(
                 "Applies to all ${p.count} payment${if (p.count > 1) "s" else ""}, past and future",

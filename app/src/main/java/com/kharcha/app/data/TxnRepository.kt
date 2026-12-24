@@ -488,4 +488,4 @@ interface Alerts {
 }
 
 /** Bump when SMS parsing/categorising improves; stored SMS are re-read once on next start. */
-const val PARSER_VERSION = 2
+const val PARSER_VERSION = 3

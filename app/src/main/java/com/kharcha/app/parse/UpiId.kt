@@ -15,7 +15,7 @@ object UpiId {
         GOOGLE_PAY("Google Pay"), PHONEPE("PhonePe"), PAYTM("Paytm"), AMAZON_PAY("Amazon Pay"), BHIM("BHIM"),
         BHARATPE("BharatPe"), CRED("CRED"), RAZORPAY("Razorpay"), CASHFREE("Cashfree"), PAYU("PayU"),
         MOBIKWIK("MobiKwik"), FREECHARGE("Freecharge"), WHATSAPP("WhatsApp Pay"), SUPER_MONEY("super.money"),
-        NAVI("Navi"), JUPITER("Jupiter"), FI("Fi"), SLICE("slice"), POP("POP"), BANK("Bank"), OTHER("UPI"),
+        NAVI("Navi"), JUPITER("Jupiter"), FI("Fi"), SLICE("slice"), POP("POP"), FAMPAY("FamPay"), BANK("Bank"), OTHER("UPI"),
     }
 
     data class Info(
@@ -31,7 +31,8 @@ object UpiId {
     private val handlePlatform: Map<String, Platform> = buildMap {
         listOf("okaxis", "okhdfcbank", "okicici", "oksbi", "okbizaxis", "okbizicici", "okbizhdfc", "okbizsbi").forEach { put(it, Platform.GOOGLE_PAY) }
         listOf("ybl", "ibl", "axl", "yesbank").forEach { put(it, Platform.PHONEPE) }
-        listOf("paytm", "pthdfc", "ptsbi", "ptyes", "ptaxis", "paytmbank").forEach { put(it, Platform.PAYTM) }
+        listOf("paytm", "pthdfc", "ptsbi", "ptyes", "ptaxis", "paytmbank", "pty", "ptys").forEach { put(it, Platform.PAYTM) }
+        put("fam", Platform.FAMPAY)
         listOf("apl", "yapl", "rapl", "amazonpay", "amazon").forEach { put(it, Platform.AMAZON_PAY) }
         put("upi", Platform.BHIM)
         listOf("axisb", "cred", "credaxis").forEach { put(it, Platform.CRED) }
@@ -57,7 +58,7 @@ object UpiId {
 
     // Local parts that are a shop's QR / POS terminal rather than a name.
     private val qrLocal = Regex(
-        "^(?:paytmqr|phonepeqr|paytm-\\d|ombk\\.|yespay\\.|hdfcbankqr|sbipay|q\\d{6,}|qr\\d|bharatpe|bharatpe\\.|mab[.0-9]|mer\\d|pos\\d|gpay-\\d|stq|yesbankpe|ezetap|mswipe|pinelabs|" +
+        "^(?:paytmqr|paytm\\.s|phonepeqr|paytm-\\d|ombk\\.|yespay\\.|hdfcbankqr|sbipay|q\\d{6,}|qr\\d|bharatpe|bharatpe\\.|mab[.0-9]|mer\\d|pos\\d|gpay-\\d|stq|yesbankpe|ezetap|mswipe|pinelabs|" +
             "upiqr|dynamicqr|bqr|bpe|hdfcmer|icicimer|sbimops|kmbmer|ibkpos|indqr|merchant\\d)",
         RegexOption.IGNORE_CASE,
     )
@@ -70,6 +71,9 @@ object UpiId {
             "enterprise|traders|india|ltd|pvt|bill|recharge|insurance|finance|loan|online|retail|bazaar|kirana)",
         RegexOption.IGNORE_CASE,
     )
+
+    /** Payment-gateway tags inside merchant IDs ("blinkit.rzp"): not part of the shop's name. */
+    private val gatewayWords = setOf("rzp", "razorpay", "payu", "cf", "cashfree", "pg")
 
     private val separators = Regex("[._]")
     private val plainBankHandles = setOf("icici", "hdfcbank", "axisbank", "sbi", "kotak", "yesbankltd")
@@ -94,14 +98,17 @@ object UpiId {
         val local = vpa.substringBefore('@')
         val handle = vpa.substringAfter('@')
         var platform = handlePlatform[handle] ?: handleEntries.firstOrNull { handle.startsWith(it.key) }?.value ?: Platform.OTHER
-        if (local.startsWith("paytmqr") || local.startsWith("paytm-")) platform = Platform.PAYTM
+        if (local.startsWith("paytmqr") || local.startsWith("paytm-") || local.startsWith("paytm.")) platform = Platform.PAYTM
         if (local.startsWith("bharatpe")) platform = Platform.BHARATPE
         if (razorpayLocal.containsMatchIn(local)) platform = Platform.RAZORPAY
         val tail = local.filter { it.isLetterOrDigit() }.takeLast(4)
 
         return when {
             qrLocal.containsMatchIn(local) -> Info(vpa, Kind.SHOP_QR, platform, "${platform.label} QR shop ••$tail", hasName = false)
-            phoneLocal.matches(local) -> Info(vpa, Kind.PERSON, platform, "UPI ••${local.filter { it.isDigit() }.takeLast(4)}", hasName = false)
+            // A number on a business handle (Google Pay for Business "okbiz…") is a shop, not a person.
+            phoneLocal.matches(local) && handle.startsWith("okbiz") ->
+                Info(vpa, Kind.SHOP_QR, platform, "${platform.label} shop ••${phoneTail(local)}", hasName = false)
+            phoneLocal.matches(local) -> Info(vpa, Kind.PERSON, platform, "UPI ••${phoneTail(local)}", hasName = false)
             initialsDigits.matches(local) -> Info(vpa, Kind.PERSON, platform, "UPI ••$tail", hasName = false)
             nameLike.matches(local) && !businessWords.containsMatchIn(local) && platform != Platform.RAZORPAY &&
                 handle !in plainBankHandles && separators.containsMatchIn(local) ->
@@ -116,8 +123,12 @@ object UpiId {
         }
     }
 
+    /** Last four digits of the phone number, ignoring a "-2" style suffix. */
+    private fun phoneTail(local: String) = local.substringBefore('-').filter { it.isDigit() }.takeLast(4)
+
     /** "rahul.sharma93" → "Rahul Sharma", "swiggy" → "Swiggy", "zomato-order" → "Zomato Order". */
     fun titleWords(local: String): String =
-        local.split('.', '_', '-').map { w -> w.filter { it.isLetter() } }.filter { it.length >= 2 }.take(3)
+        local.split('.', '_', '-').map { w -> w.filter { it.isLetter() } }
+            .filter { it.length >= 2 && it.lowercase() !in gatewayWords }.take(3)
             .joinToString(" ") { it.lowercase().replaceFirstChar { c -> c.uppercase() } }
 }

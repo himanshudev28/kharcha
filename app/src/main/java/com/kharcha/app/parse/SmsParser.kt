@@ -8,7 +8,7 @@ import com.kharcha.app.domain.TxnType
 
 internal object SmsPatterns {
     private const val I = "(?i)"
-    val vpa = Regex("$I\\b[a-z0-9][a-z0-9.\\-_]{1,}@[a-z][a-z0-9]{1,}(?![.\\w@])")
+    val vpa = Regex("$I\\b[a-z0-9][a-z0-9.\\-_]{1,}@[a-z][a-z0-9]{1,}(?![\\w@]|\\.[a-z0-9])")
 
     // Always ignored, even next to a transaction verb: OTPs, explicit future debits, requests, offers.
     val hardIgnore = Regex(
