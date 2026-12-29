@@ -13,6 +13,10 @@ No account. No cloud. No bank login.
 
 [Website](https://himanshudev28.github.io/kharcha/) · [Features](#features) · [How It Works](#how-it-works) · [Install](#install) · [Updates](#updates) · [Build](#build)
 
+<br>
+
+<img src="docs/banner.jpg" width="840" alt="Kharcha — Private Offline Expense Tracker">
+
 </div>
 
 ---
