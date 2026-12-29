@@ -11,7 +11,7 @@ No account. No cloud. No bank login.
 [![Privacy](https://img.shields.io/badge/Privacy-100%25_Offline-2EA44F?style=for-the-badge)](#privacy-by-design)
 [![Latest Release](https://img.shields.io/github/v/release/himanshudev28/kharcha?style=for-the-badge&label=Download_APK&color=F97316)](https://github.com/himanshudev28/kharcha/releases/latest)
 
-[Features](#features) · [How It Works](#how-it-works) · [Install](#install) · [Updates](#updates) · [Build](#build)
+[Website](https://himanshudev28.github.io/kharcha/) · [Features](#features) · [How It Works](#how-it-works) · [Install](#install) · [Updates](#updates) · [Build](#build)
 
 </div>
 
