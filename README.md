@@ -1,28 +1,76 @@
-# Kharcha
+<div align="center">
 
-A private expense tracker for India. Kharcha reads your bank SMS and UPI app notifications (GPay, PhonePe, Paytm, bank apps) on your phone and turns them into a monthly picture of your spending: no account, no cloud, no bank login.
+# ₹ Kharcha
 
-- **Automatic:** debits and credits from bank SMS, plus payment-app notifications when an SMS never arrives.
-- **Smart categories offline:** a tiny on-device classifier (≈200 KB) plus rules; you name a payee once and it sticks.
-- **Insights:** where money goes, which app you paid with, UPI habits, balance trend, people you settle with, bills and subscriptions.
-- **Private by design:** your messages and spending never leave the phone. The only time Kharcha goes online is to check this repo for app updates, and only if you turn that on.
+**Private, offline expense tracker for India — reads bank SMS & UPI notifications right on your phone.**
+
+No account. No cloud. No bank login.
+
+[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=black)](#install)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.x-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+[![Privacy](https://img.shields.io/badge/Privacy-100%25_Offline-2EA44F?style=for-the-badge)](#privacy-by-design)
+[![Latest Release](https://img.shields.io/github/v/release/himanshudev28/kharcha?style=for-the-badge&label=Download_APK&color=F97316)](https://github.com/himanshudev28/kharcha/releases/latest)
+
+[Features](#features) · [How It Works](#how-it-works) · [Install](#install) · [Updates](#updates) · [Build](#build)
+
+</div>
+
+---
+
+## Features
+
+| Pillar | What Kharcha does |
+| :--- | :--- |
+| **Automatic Capture** | Parses debits & credits from bank SMS plus payment-app notifications (GPay, PhonePe, Paytm, bank apps) when an SMS never arrives |
+| **Offline Smart Categories** | Tiny on-device classifier (≈200 KB) paired with rules — name a payee once and it sticks |
+| **Rich Monthly Insights** | Where money goes, app-by-app spend, UPI habits, balance trend, people you settle with, bills & subscriptions |
+| **Private by Design** | Messages and spending never leave your phone; the only optional network call checks this repo for app updates |
+
+## How It Works
+
+```mermaid
+flowchart LR
+    SMS["Bank SMS & UPI Notifications"] --> P["On-Device Parser"]
+    P --> C["Tiny Classifier (~200 KB) + Payee Rules"]
+    C --> DB["Local Phone Storage"]
+    DB --> INS["Monthly Insights, Trends & Bills"]
+```
 
 ## Install
 
-1. Download the latest `Kharcha-*.apk` from [Releases](../../releases/latest) (Android 8.0+).
-2. Open it and allow installing from your browser/file manager when asked.
-3. Grant SMS access in the app. Turning on payment-app notification access is optional.
+1. Download the latest `Kharcha-*.apk` from **[Releases](https://github.com/himanshudev28/kharcha/releases/latest)** (Android 8.0+).
+2. Open the APK and allow installing from your browser or file manager when prompted.
+3. Grant **SMS** access inside the app. Turning on payment-app **Notification access** is optional.
 
-## Updates
+<details>
+<summary><b>Auto-updates & release signing</b></summary>
 
-Every push to `main` builds, tests and publishes a signed release. All releases share one signing key, so a new APK installs **over** the old one and **keeps your data**. Get updates either way:
-- in the app: **Settings › App updates** (check now, or once a day automatically), or
-- download the new APK from Releases and open it.
+Every push to `main` builds, tests, and publishes a signed release. All releases share one signing key, so new APKs install **over** the previous version and **keep your data**.
 
-## Build
+- **In the app:** **Settings › App updates** (check now, or once a day automatically)
+- **Manually:** Download the latest APK from [Releases](https://github.com/himanshudev28/kharcha/releases/latest) and open it
 
-```sh
-./gradlew :app:testDebugUnitTest :app:assembleRelease   # JDK 17
+</details>
+
+<details>
+<summary><b>Build from source</b></summary>
+
+Requires **JDK 17**:
+
+```bash
+git clone https://github.com/himanshudev28/kharcha.git
+cd kharcha
+./gradlew :app:testDebugUnitTest :app:assembleRelease
 ```
 
-Fonts: Inter and Space Grotesk, under the SIL Open Font License (see `licenses/`).
+Fonts: **Inter** and **Space Grotesk**, under the SIL Open Font License (see `licenses/`).
+
+</details>
+
+---
+
+<div align="center">
+
+Built by **[Himanshu Singh](https://github.com/himanshudev28)** · Privacy-first & offline for India
+
+</div>
